@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Build the Claude sandbox image. Pass --no-cache (or any other
+# `docker compose build` flag) to bust the cache:
+#   ./bin/claude-build
+#   ./bin/claude-build --no-cache --pull
+
+source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
+
+exec "${COMPOSE[@]}" build "$@"

@@ -1,0 +1,52 @@
+# Isolated sandbox for running `claude --dangerously-skip-permissions` on
+# this repo. The whole project is bind-mounted read-write at /workspace;
+# the docker socket is mounted so Claude can drive the main compose stack
+# (`docker compose up -d postgres`, etc.) from inside the sandbox.
+#
+# Auth: Claude reads CLAUDE_CODE_OAUTH_TOKEN from the environment, which
+# docker-compose passes through from your .env file.
+#
+# UID/GID/DOCKER_GID are set by the Makefile from the host at invoke time
+# (`id -u`, `id -g`, and the docker socket's GID respectively) so the
+# sandbox user matches host file ownership and can read the mounted socket.
+#
+# Launch via `make claude` (or `docker compose -f docker-compose.claude.yml run --rm claude`).
+services:
+  claude:
+    build:
+      context: .
+      dockerfile: Dockerfile.claude
+      args:
+        USER_UID: ${CLAUDE_UID:-1000}
+        USER_GID: ${CLAUDE_GID:-1000}
+    image: bmad-project-claude:dev
+    working_dir: /workspace
+    environment:
+      #CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:?CLAUDE_CODE_OAUTH_TOKEN must be set in .env}
+      TERM: ${TERM:-xterm-256color}
+    volumes:
+      - .:/workspace
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Persist the entire sandbox user's home directory across `--rm`
+      # container runs. This covers:
+      #   - ~/.claude/          claude CLI auth, onboarding, history
+      #   - ~/.claude.json      claude CLI per-project settings
+      #   - ~/.cache/pypoetry/  poetry virtualenvs + wheel cache
+      #   - ~/.npm, ~/.config   anything else the CLI wants to stash
+      # Without this, every run re-prompts for theme / login and
+      # `poetry install` pays its cost from scratch.
+      - claude_home:/home/claude
+    # Supplementary group that matches the host's docker socket GID so the
+    # non-root claude user can talk to the mounted socket.
+    group_add:
+      - "${DOCKER_GID:-999}"
+    # Host networking lets Claude reach services the main compose stack
+    # port-publishes (postgres on :5432, api on :8000, …) via localhost.
+    # Linux-only; switch to a shared network if you ever move this to
+    # Docker Desktop.
+    network_mode: host
+    stdin_open: true
+    tty: true
+
+volumes:
+  claude_home:

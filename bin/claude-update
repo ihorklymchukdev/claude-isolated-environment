@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Update @anthropic-ai/claude-code to the latest version inside the image.
+# Run after Anthropic ships a new CLI release without rebuilding from scratch.
+
+source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
+
+exec "${COMPOSE[@]}" run --rm --user root claude \
+  bash -c 'npm install -g @anthropic-ai/claude-code@latest && claude --version'

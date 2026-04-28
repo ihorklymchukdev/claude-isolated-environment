@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Wipe the sandbox home volume (claude login state, poetry venv, npm cache).
+# Use this if the sandbox home gets into a weird state or you want to log out.
+
+source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
+
+exec "${COMPOSE[@]}" down -v

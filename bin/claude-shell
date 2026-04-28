@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Drop into a bash shell inside the Claude sandbox (debugging).
+
+source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
+
+exec "${COMPOSE[@]}" run --rm claude bash

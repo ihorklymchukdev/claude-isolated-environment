@@ -1,0 +1,67 @@
+# Sandbox image for running `claude --dangerously-skip-permissions` against
+# this repo. The project directory is bind-mounted at /workspace at runtime;
+# no source is baked in. Companion file: docker-compose.claude.yml.
+#
+# Pinned to bookworm (Debian 12) because the postgresql-15 apt package —
+# needed by pytest-postgresql to match the main stack's postgres:15-alpine —
+# is only available there; python:3.12-slim now tracks Debian trixie.
+FROM python:3.12-slim-bookworm
+
+# UID/GID for the non-root sandbox user. Default to 1000 (typical Linux
+# desktop); override via build args so host-side ownership on the
+# /workspace bind-mount matches your user. Wired up in
+# docker-compose.claude.yml via `CLAUDE_UID` / `CLAUDE_GID`.
+ARG USER_UID=1000
+ARG USER_GID=1000
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    POETRY_VERSION=2.3.4 \
+    POETRY_CACHE_DIR=/home/claude/.cache/pypoetry \
+    DEBIAN_FRONTEND=noninteractive \
+    PATH="/usr/lib/postgresql/15/bin:${PATH}"
+
+# Base tooling + postgres 15 (matches postgres:15-alpine in docker-compose.yml
+# so pytest-postgresql can spawn a local cluster during integration tests).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        curl ca-certificates gnupg git make procps \
+        postgresql-15 postgresql-client-15 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Node.js 22 (claude-code requires Node >= 20).
+RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
+# Docker CLI + compose plugin so Claude can drive the main docker-compose
+# stack from inside the sandbox (socket is bind-mounted at runtime).
+RUN install -m 0755 -d /etc/apt/keyrings \
+    && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
+    && chmod a+r /etc/apt/keyrings/docker.asc \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends docker-ce-cli docker-compose-plugin \
+    && rm -rf /var/lib/apt/lists/*
+
+# Poetry — pinned to the same version the runtime Dockerfile uses.
+RUN pip install --no-cache-dir "poetry==${POETRY_VERSION}"
+
+# Claude Code CLI.
+RUN npm install -g @anthropic-ai/claude-code
+
+# Non-root sandbox user. Claude refuses `--dangerously-skip-permissions`
+# when running as root, so we switch UID before launching. Poetry writes
+# virtualenvs under /home/claude/.cache/pypoetry (persisted across `--rm`
+# invocations via a named volume in compose) so `poetry install` doesn't
+# need root and doesn't pollute the /workspace bind-mount.
+RUN groupadd --gid ${USER_GID} claude \
+    && useradd --uid ${USER_UID} --gid ${USER_GID} --shell /bin/bash --create-home claude \
+    && mkdir -p /home/claude/.cache/pypoetry \
+    && chown -R claude:claude /home/claude
+
+USER claude
+WORKDIR /workspace
+
+CMD ["claude", "--dangerously-skip-permissions"]

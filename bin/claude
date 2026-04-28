@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Host-side wrapper that launches `claude --dangerously-skip-permissions`
+# inside the sandbox defined by docker-compose.claude.yml. All arguments
+# after the script name are forwarded verbatim to the Claude CLI.
+#
+#   ./bin/claude                              # interactive session
+#   ./bin/claude --help                       # forward --help to claude
+#   ./bin/claude --print "summarize the repo" # headless, single-shot
+#   ./bin/claude mcp list                     # sub-commands work too
+
+source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
+
+exec "${COMPOSE[@]}" run --rm claude \
+  claude --dangerously-skip-permissions "$@"
