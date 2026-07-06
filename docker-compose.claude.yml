@@ -26,6 +26,7 @@ services:
       TERM: ${TERM:-xterm-256color}
     volumes:
       - .:/workspace
+      - ${HOME}/.ssh/:/home/claude/.ssh
       - /var/run/docker.sock:/var/run/docker.sock
       # Persist the entire sandbox user's home directory across `--rm`
       # container runs. This covers:

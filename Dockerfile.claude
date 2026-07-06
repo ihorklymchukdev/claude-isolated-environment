@@ -26,7 +26,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # so pytest-postgresql can spawn a local cluster during integration tests).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        curl ca-certificates gnupg git make procps \
+        curl ca-certificates gnupg git make procps openssh-client \
         postgresql-15 postgresql-client-15 \
     && rm -rf /var/lib/apt/lists/*
 
@@ -45,6 +45,15 @@ RUN install -m 0755 -d /etc/apt/keyrings \
     && apt-get install -y --no-install-recommends docker-ce-cli docker-compose-plugin \
     && rm -rf /var/lib/apt/lists/*
 
+# GitHub CLI so Claude can drive PRs / issues / gh api from the sandbox.
+RUN install -m 0755 -d /etc/apt/keyrings \
+    && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+    && chmod a+r /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends gh \
+    && rm -rf /var/lib/apt/lists/*
+
 # Poetry — pinned to the same version the runtime Dockerfile uses.
 RUN pip install --no-cache-dir "poetry==${POETRY_VERSION}"
 
@@ -56,10 +65,13 @@ RUN npm install -g @anthropic-ai/claude-code
 # virtualenvs under /home/claude/.cache/pypoetry (persisted across `--rm`
 # invocations via a named volume in compose) so `poetry install` doesn't
 # need root and doesn't pollute the /workspace bind-mount.
-RUN groupadd --gid ${USER_GID} claude \
+# Reuse the group if USER_GID already exists in the base image (e.g. macOS
+# hosts pass GID 20, which collides with Debian's pre-existing `dialout`
+# group); otherwise create it. Either way `useradd --gid` attaches to it.
+RUN if ! getent group ${USER_GID} >/dev/null; then groupadd --gid ${USER_GID} claude; fi \
     && useradd --uid ${USER_UID} --gid ${USER_GID} --shell /bin/bash --create-home claude \
     && mkdir -p /home/claude/.cache/pypoetry \
-    && chown -R claude:claude /home/claude
+    && chown -R ${USER_UID}:${USER_GID} /home/claude
 
 USER claude
 WORKDIR /workspace
